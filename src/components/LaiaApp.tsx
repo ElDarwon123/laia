@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   BookOpen,
+  FileUp,
   Layers,
   LayoutDashboard,
+  Loader2,
   Menu,
   Plus,
   Trash2,
@@ -47,6 +49,9 @@ export default function LaiaApp({
     null
   );
   const [creatingDoc, setCreatingDoc] = useState(false);
+  const [importingPdf, setImportingPdf] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeDoc = documents.find((d) => d.id === activeDocId) ?? null;
 
@@ -103,6 +108,44 @@ export default function LaiaApp({
       }
     } finally {
       setCreatingDoc(false);
+    }
+  };
+
+  const handlePdfSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || importingPdf) return;
+
+    setImportingPdf(true);
+    setImportError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/import-pdf', {
+        method: 'POST',
+        body: formData,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          document: DocumentRecord;
+          blocks: BlockRecord[];
+        };
+        setDocuments((prev) => [data.document, ...prev]);
+        setActiveDocId(data.document.id);
+        setActiveBlocks(data.blocks);
+        setTab('notes');
+        setMobileDrawerOpen(false);
+        void refreshStats();
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setImportError(err.error ?? 'Error al importar el PDF');
+      }
+    } catch {
+      setImportError('No se pudo conectar al importar el PDF');
+    } finally {
+      setImportingPdf(false);
     }
   };
 
@@ -224,21 +267,43 @@ export default function LaiaApp({
 
       {/* Documents List */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2 bg-white">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between gap-1.5 px-1">
           <span className="text-[12px] font-bold uppercase tracking-[0.032em] text-black">
             Apuntes
           </span>
-          <button
-            type="button"
-            onClick={() => void createDocument()}
-            disabled={creatingDoc}
-            aria-label="Nuevo apunte"
-            className="min-h-[36px] px-3 rounded-full border border-black bg-[#55db9c] text-black text-xs font-bold tracking-[0.032em] uppercase inline-flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nuevo</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => pdfInputRef.current?.click()}
+              disabled={importingPdf}
+              aria-label="Importar PDF"
+              title="Importar PDF estructurado"
+              className="min-h-[36px] px-2.5 rounded-full border border-black bg-[#ffd731] text-black text-xs font-bold tracking-[0.032em] uppercase inline-flex items-center gap-1 disabled:opacity-50"
+            >
+              {importingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileUp className="w-3.5 h-3.5" />
+              )}
+              <span>PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void createDocument()}
+              disabled={creatingDoc}
+              aria-label="Nuevo apunte"
+              className="min-h-[36px] px-3 rounded-full border border-black bg-[#55db9c] text-black text-xs font-bold tracking-[0.032em] uppercase inline-flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nuevo</span>
+            </button>
+          </div>
         </div>
+        {importError && (
+          <p className="px-2 py-1.5 rounded-[12px] border border-black bg-[#fb4903] text-white text-xs font-bold">
+            {importError}
+          </p>
+        )}
 
         <div className="space-y-1.5 pt-1">
           {documents.map((doc) => {
@@ -286,6 +351,13 @@ export default function LaiaApp({
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[#dceeff] overflow-hidden">
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={(e) => void handlePdfSelected(e)}
+        className="hidden"
+      />
       <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
         {/* Desktop Sidebar */}
         <aside className="hidden md:flex md:w-72 md:shrink-0 flex-col">
