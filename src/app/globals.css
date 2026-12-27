@@ -75,22 +75,6 @@ button:active:not(:disabled),
   }
 }
 
-/* Continuous marquee strip from DESIGN.md */
-@keyframes laia-marquee {
-  0% {
-    transform: translateX(0%);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-.animate-laia-marquee {
-  display: flex;
-  width: max-content;
-  animation: laia-marquee 28s linear infinite;
-}
-
 /* Fluid GPU-accelerated view & card entrances */
 @keyframes laia-enter {
   from {

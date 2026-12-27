@@ -28,9 +28,6 @@ interface LaiaAppProps {
   initialStats: DashboardStats;
 }
 
-const MARQUEE_TEXT =
-  'LAIA OUTLINER  •  APUNTES JERÁRQUICOS  •  :: BIDIRECCIONAL  •  >> DIRECTA  •  {{CLOZE}}  •  REPETICIÓN ESPACIADA SM-2  •  GUARDADO AUTOMÁTICO  •  ';
-
 export default function LaiaApp({
   initialDocuments,
   initialActiveDocId,
@@ -289,14 +286,6 @@ export default function LaiaApp({
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[#dceeff] overflow-hidden">
-      {/* Top Marquee Banner (DESIGN.md) */}
-      <div className="w-full bg-black text-white border-y border-black overflow-hidden shrink-0 select-none">
-        <div className="animate-laia-marquee py-1 text-[12px] font-bold tracking-[0.032em] uppercase whitespace-nowrap">
-          <span>{MARQUEE_TEXT}</span>
-          <span>{MARQUEE_TEXT}</span>
-        </div>
-      </div>
-
       <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
         {/* Desktop Sidebar */}
         <aside className="hidden md:flex md:w-72 md:shrink-0 flex-col">
