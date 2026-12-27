@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import Image from 'next/image';
 import {
   BookOpen,
   FileUp,
@@ -180,9 +181,13 @@ export default function LaiaApp({
       {/* Brand Header */}
       <div className="px-4 py-4 border-b border-black flex items-center justify-between bg-[#dceeff]">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-full border border-black bg-[#ffffff] text-black flex items-center justify-center font-display text-lg leading-none">
-            L
-          </div>
+          <Image
+            src="/image.png"
+            alt="Logo Laia"
+            width={40}
+            height={40}
+            className="w-10 h-10 rounded-full border border-black object-cover bg-white shrink-0"
+          />
           <span className="font-display text-xl tracking-tight text-black uppercase leading-none">
             LAIA
           </span>
