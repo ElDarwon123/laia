@@ -9,27 +9,97 @@ export interface ParsedPdfDocument {
 
 export type DirectionMode = 'mixed' | 'forward-only';
 
+function normalizeWords(text: string): Set<string> {
+  const stopWords = new Set([
+    'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'de', 'del',
+    'en', 'y', 'o', 'a', 'que', 'es', 'son', 'se', 'por', 'para', 'con',
+    'como', 'su', 'sus', 'al', 'lo', 'le', 'les', 'si', 'no', 'más',
+  ]);
+  const clean = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ');
+  const words = clean
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stopWords.has(w));
+  return new Set(words);
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersection = 0;
+  for (const w of a) {
+    if (b.has(w)) intersection++;
+  }
+  const union = a.size + b.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
+function downgradeToPlainNote(content: string): string {
+  return content
+    .replace(' :: ', ': ')
+    .replace(' >> ', ': ')
+    .replace(' << ', ': ');
+}
+
 /**
- * Adjusts generated blocks to respect a card direction mode and an optional maxCards cap.
- * Excess flashcard blocks are downgraded to plain note blocks (Term: explanation)
+ * Adjusts generated blocks to respect direction mode, deduplication, and an optional maxCards cap.
+ * Excess or duplicate flashcard blocks are downgraded to plain note blocks (Term: explanation)
  * so no study content is ever lost.
  */
 export function applyCardBudget(
   rawBlocks: Omit<BlockRecord, 'documentId' | 'createdAt' | 'updatedAt'>[],
   directionMode: DirectionMode,
-  maxCards: number | null
+  maxCards: number | null,
+  deduplicate = true
 ): {
   blocks: Omit<BlockRecord, 'documentId' | 'createdAt' | 'updatedAt'>[];
   estimatedCards: number;
   maxPossibleCards: number;
+  duplicatesRemoved: number;
 } {
   // 1. Apply directionMode first
-  const modeBlocks = rawBlocks.map((b) => {
+  let modeBlocks = rawBlocks.map((b) => {
     if (directionMode === 'forward-only' && b.content.includes(' :: ')) {
       return { ...b, content: b.content.replace(' :: ', ' >> ') };
     }
     return b;
   });
+
+  // 2. Deduplicate identical or near-duplicate cards (e.g., repeated concepts in final summary)
+  let duplicatesRemoved = 0;
+  if (deduplicate) {
+    const seenPairs: Array<{ frontNorm: string; words: Set<string> }> = [];
+    modeBlocks = modeBlocks.map((b) => {
+      const specs = parseBlockFlashcards(b.content);
+      if (specs.length === 0) return b;
+
+      const primary = specs[0];
+      const frontNorm = primary.front
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .trim();
+      const combinedWords = normalizeWords(`${primary.front} ${primary.back}`);
+
+      const isDuplicate = seenPairs.some((prev) => {
+        if (prev.frontNorm === frontNorm && jaccardSimilarity(prev.words, combinedWords) >= 0.45) {
+          return true;
+        }
+        return jaccardSimilarity(prev.words, combinedWords) >= 0.62;
+      });
+
+      if (isDuplicate) {
+        duplicatesRemoved += specs.length;
+        return { ...b, content: downgradeToPlainNote(b.content) };
+      }
+
+      seenPairs.push({ frontNorm, words: combinedWords });
+      return b;
+    });
+  }
 
   const maxPossibleCards = modeBlocks.reduce(
     (sum, b) => sum + parseBlockFlashcards(b.content).length,
@@ -41,10 +111,11 @@ export function applyCardBudget(
       blocks: modeBlocks,
       estimatedCards: maxPossibleCards,
       maxPossibleCards,
+      duplicatesRemoved,
     };
   }
 
-  // 2. Keep up to maxCards, spreading evenly by prioritizing earlier sections over final summaries
+  // 3. Keep up to maxCards, downgrading excess cards to plain note blocks
   let remaining = Math.max(0, maxCards);
   const budgeted = modeBlocks.map((b) => {
     const count = parseBlockFlashcards(b.content).length;
@@ -61,12 +132,7 @@ export function applyCardBudget(
       return { ...b, content: b.content.replace(' :: ', ' >> ') };
     }
 
-    // Otherwise keep full text as a normal note block (no :: or >>)
-    const plain = b.content
-      .replace(' :: ', ': ')
-      .replace(' >> ', ': ')
-      .replace(' << ', ': ');
-    return { ...b, content: plain };
+    return { ...b, content: downgradeToPlainNote(b.content) };
   });
 
   const estimatedCards = budgeted.reduce(
@@ -74,7 +140,12 @@ export function applyCardBudget(
     0
   );
 
-  return { blocks: budgeted, estimatedCards, maxPossibleCards };
+  return {
+    blocks: budgeted,
+    estimatedCards,
+    maxPossibleCards,
+    duplicatesRemoved,
+  };
 }
 
 const NON_CARD_LABELS = new Set([

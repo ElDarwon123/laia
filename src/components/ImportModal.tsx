@@ -48,14 +48,20 @@ export default function ImportModal({ onClose, onImported }: ImportModalProps) {
   const [preview, setPreview] = useState<ParsedPdfDocument | null>(null);
   const [directionMode, setDirectionMode] =
     useState<DirectionMode>('forward-only');
+  const [deduplicate, setDeduplicate] = useState(true);
   const [maxCards, setMaxCards] = useState<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const budgeted = useMemo(() => {
     if (!preview) return null;
-    return applyCardBudget(preview.blocks, directionMode, maxCards);
-  }, [preview, directionMode, maxCards]);
+    return applyCardBudget(
+      preview.blocks,
+      directionMode,
+      maxCards,
+      deduplicate
+    );
+  }, [preview, directionMode, maxCards, deduplicate]);
 
   const handlePdfPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -368,11 +374,40 @@ export default function ImportModal({ onClose, onImported }: ImportModalProps) {
                     <p className="text-xs font-medium text-black/80">
                       De {preview.blocks.length} bloques detectados (máx.{' '}
                       {budgeted.maxPossibleCards} en este modo)
+                      {budgeted.duplicatesRemoved > 0
+                        ? ` · ${budgeted.duplicatesRemoved} repetida(s) filtrada(s)`
+                        : ''}
                     </p>
                   </div>
                   <div className="w-12 h-12 rounded-[16px] border border-black bg-white flex items-center justify-center">
                     <Layers className="w-6 h-6 text-black" />
                   </div>
+                </div>
+
+                {/* Deduplication Toggle */}
+                <div className="flex items-center justify-between gap-3 rounded-[16px] border border-black bg-white px-4 py-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.032em] text-black">
+                      Evitar tarjetas repetidas
+                    </p>
+                    <p className="text-xs font-medium text-black/70">
+                      Filtra conceptos duplicados o repetidos en resúmenes finales.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeduplicate((v) => !v);
+                      setMaxCards(null);
+                    }}
+                    className={`min-h-[40px] px-4 rounded-full border border-black text-xs font-bold uppercase tracking-[0.032em] shrink-0 ${
+                      deduplicate
+                        ? 'bg-[#55db9c] text-black'
+                        : 'bg-[#e9e9e9] text-black'
+                    }`}
+                  >
+                    {deduplicate ? 'Activado' : 'Desactivado'}
+                  </button>
                 </div>
 
                 {/* Direction Mode Toggle */}
