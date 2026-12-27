@@ -1,18 +1,18 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   BookOpen,
   FileUp,
   Layers,
   LayoutDashboard,
-  Loader2,
   Menu,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
 import DashcardsView from './DashcardsView';
+import ImportModal from './ImportModal';
 import OutlinerEditor from './OutlinerEditor';
 import StudySession from './StudySession';
 import type {
@@ -49,9 +49,7 @@ export default function LaiaApp({
     null
   );
   const [creatingDoc, setCreatingDoc] = useState(false);
-  const [importingPdf, setImportingPdf] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
-  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const activeDoc = documents.find((d) => d.id === activeDocId) ?? null;
 
@@ -111,42 +109,17 @@ export default function LaiaApp({
     }
   };
 
-  const handlePdfSelected = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || importingPdf) return;
-
-    setImportingPdf(true);
-    setImportError(null);
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/import-pdf', {
-        method: 'POST',
-        body: formData,
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          document: DocumentRecord;
-          blocks: BlockRecord[];
-        };
-        setDocuments((prev) => [data.document, ...prev]);
-        setActiveDocId(data.document.id);
-        setActiveBlocks(data.blocks);
-        setTab('notes');
-        setMobileDrawerOpen(false);
-        void refreshStats();
-      } else {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        setImportError(err.error ?? 'Error al importar el PDF');
-      }
-    } catch {
-      setImportError('No se pudo conectar al importar el PDF');
-    } finally {
-      setImportingPdf(false);
-    }
+  const handleImported = (result: {
+    document: DocumentRecord;
+    blocks: BlockRecord[];
+  }) => {
+    setDocuments((prev) => [result.document, ...prev]);
+    setActiveDocId(result.document.id);
+    setActiveBlocks(result.blocks);
+    setTab('notes');
+    setImportModalOpen(false);
+    setMobileDrawerOpen(false);
+    void refreshStats();
   };
 
   const confirmDeleteDocument = async () => {
@@ -274,18 +247,13 @@ export default function LaiaApp({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => pdfInputRef.current?.click()}
-              disabled={importingPdf}
-              aria-label="Importar PDF"
-              title="Importar PDF estructurado"
-              className="min-h-[36px] px-2.5 rounded-full border border-black bg-[#ffd731] text-black text-xs font-bold tracking-[0.032em] uppercase inline-flex items-center gap-1 disabled:opacity-50"
+              onClick={() => setImportModalOpen(true)}
+              aria-label="Importar PDF o texto"
+              title="Importar PDF o texto con estimado de tarjetas"
+              className="min-h-[36px] px-2.5 rounded-full border border-black bg-[#ffd731] text-black text-xs font-bold tracking-[0.032em] uppercase inline-flex items-center gap-1"
             >
-              {importingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <FileUp className="w-3.5 h-3.5" />
-              )}
-              <span>PDF</span>
+              <FileUp className="w-3.5 h-3.5" />
+              <span>Importar</span>
             </button>
             <button
               type="button"
@@ -299,11 +267,6 @@ export default function LaiaApp({
             </button>
           </div>
         </div>
-        {importError && (
-          <p className="px-2 py-1.5 rounded-[12px] border border-black bg-[#fb4903] text-white text-xs font-bold">
-            {importError}
-          </p>
-        )}
 
         <div className="space-y-1.5 pt-1">
           {documents.map((doc) => {
@@ -351,13 +314,6 @@ export default function LaiaApp({
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[#dceeff] overflow-hidden">
-      <input
-        ref={pdfInputRef}
-        type="file"
-        accept="application/pdf,.pdf"
-        onChange={(e) => void handlePdfSelected(e)}
-        className="hidden"
-      />
       <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
         {/* Desktop Sidebar */}
         <aside className="hidden md:flex md:w-72 md:shrink-0 flex-col">
@@ -508,6 +464,14 @@ export default function LaiaApp({
           </nav>
         )}
       </div>
+
+      {/* Import Modal (PDF or Text + Card Estimator) */}
+      {importModalOpen && (
+        <ImportModal
+          onClose={() => setImportModalOpen(false)}
+          onImported={handleImported}
+        />
+      )}
 
       {/* Delete Confirmation Bottom Sheet (Mobile) / Modal (Desktop) */}
       {deleteCandidate && (

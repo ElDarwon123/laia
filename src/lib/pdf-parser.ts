@@ -1,9 +1,80 @@
 import crypto from 'node:crypto';
+import { parseBlockFlashcards } from './parser';
 import type { BlockRecord } from './types';
 
 export interface ParsedPdfDocument {
   title: string;
   blocks: Omit<BlockRecord, 'documentId' | 'createdAt' | 'updatedAt'>[];
+}
+
+export type DirectionMode = 'mixed' | 'forward-only';
+
+/**
+ * Adjusts generated blocks to respect a card direction mode and an optional maxCards cap.
+ * Excess flashcard blocks are downgraded to plain note blocks (Term: explanation)
+ * so no study content is ever lost.
+ */
+export function applyCardBudget(
+  rawBlocks: Omit<BlockRecord, 'documentId' | 'createdAt' | 'updatedAt'>[],
+  directionMode: DirectionMode,
+  maxCards: number | null
+): {
+  blocks: Omit<BlockRecord, 'documentId' | 'createdAt' | 'updatedAt'>[];
+  estimatedCards: number;
+  maxPossibleCards: number;
+} {
+  // 1. Apply directionMode first
+  const modeBlocks = rawBlocks.map((b) => {
+    if (directionMode === 'forward-only' && b.content.includes(' :: ')) {
+      return { ...b, content: b.content.replace(' :: ', ' >> ') };
+    }
+    return b;
+  });
+
+  const maxPossibleCards = modeBlocks.reduce(
+    (sum, b) => sum + parseBlockFlashcards(b.content).length,
+    0
+  );
+
+  if (!maxCards || maxCards >= maxPossibleCards) {
+    return {
+      blocks: modeBlocks,
+      estimatedCards: maxPossibleCards,
+      maxPossibleCards,
+    };
+  }
+
+  // 2. Keep up to maxCards, spreading evenly by prioritizing earlier sections over final summaries
+  let remaining = Math.max(0, maxCards);
+  const budgeted = modeBlocks.map((b) => {
+    const count = parseBlockFlashcards(b.content).length;
+    if (count === 0) return b;
+
+    if (remaining >= count) {
+      remaining -= count;
+      return b;
+    }
+
+    // If only 1 card slot remains and this is a bidirectional (2-card) block, downgrade to >>
+    if (remaining === 1 && count === 2 && b.content.includes(' :: ')) {
+      remaining = 0;
+      return { ...b, content: b.content.replace(' :: ', ' >> ') };
+    }
+
+    // Otherwise keep full text as a normal note block (no :: or >>)
+    const plain = b.content
+      .replace(' :: ', ': ')
+      .replace(' >> ', ': ')
+      .replace(' << ', ': ');
+    return { ...b, content: plain };
+  });
+
+  const estimatedCards = budgeted.reduce(
+    (sum, b) => sum + parseBlockFlashcards(b.content).length,
+    0
+  );
+
+  return { blocks: budgeted, estimatedCards, maxPossibleCards };
 }
 
 const NON_CARD_LABELS = new Set([
